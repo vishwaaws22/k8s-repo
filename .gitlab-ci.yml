@@ -1,0 +1,45 @@
+# SwiftPay payments API: test, build, scan, publish. Runs on your own runner (shell executor).
+stages: [test, build, scan, publish]
+
+default:
+  tags: [swiftpay-lab]            # only a runner with this tag takes these jobs
+  before_script:
+    # one tag for one commit: version from the file VERSION + the commit's short ID
+    - export TAG="$(cat VERSION)-$CI_COMMIT_SHORT_SHA"
+    - echo "image $IMAGE:$TAG"
+
+variables:
+  IMAGE: $DOCKERHUB_USERNAME/swiftpay-api
+  TRIVY: aquasec/trivy:0.77.0
+
+test:
+  stage: test
+  script:
+    # stage 1 of the Dockerfile installs the code and runs the unit tests
+    - docker build --target build -t swiftpay-api-test:$CI_COMMIT_SHORT_SHA api
+
+build:
+  stage: build
+  script:
+    - docker build --build-arg APP_VERSION="$(cat VERSION)" -t "$IMAGE:$TAG" api
+    - docker image ls "$IMAGE:$TAG"
+
+scan:
+  stage: scan
+  script:
+    # the gate: any HIGH or CRITICAL finding that has a fix fails the job (exit code 1)
+    - >
+      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/
+      $TRIVY image --no-progress --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE:$TAG"
+
+publish:
+  stage: publish
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+    - docker push "$IMAGE:$TAG"
+    - docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | tee image.txt
+    - docker logout
+  artifacts:
+    paths: [image.txt]
