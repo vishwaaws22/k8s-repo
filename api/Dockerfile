@@ -17,6 +17,8 @@ WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 COPY app.py ./
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+RUN /opt/venv/bin/python -m pip uninstall -y pip && /usr/local/bin/python -m pip uninstall -y pip
 # numeric non-root user, so a restricted Pod Security policy accepts it later (Week 3)
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin swiftpay
 USER 10001
